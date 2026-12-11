@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core-tests:
+    name: OptiFlashCore tests (swift test)
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"
+          xcodebuild -version
+          swift --version
+      - name: Python reference checks
+        run: python3 -I tools/receiver_model.py
+      - name: swift test
+        run: swift test --package-path Packages/OptiFlashCore 2>&1 | tee swift-test.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: swift-test-log
+          path: swift-test.log
+
+  app-build:
+    name: App build (simulator + unsigned device IPA)
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"
+          xcodebuild -version
+          xcodebuild -showsdks
+      - name: Core tests on iOS Simulator
+        run: |
+          set -o pipefail
+          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k,v in sorted(d.items(), reverse=True) if 'iOS' in k for x in v if x['name'].startswith('iPhone')))")
+          echo "Simulator $UDID"
+          cd Packages/OptiFlashCore
+          xcodebuild test -scheme OptiFlashCore -destination "id=$UDID" 2>&1 | tee ../../ios-core-test.log
+      - name: Build app for iOS Simulator
+        run: |
+          set -o pipefail
+          xcodebuild build -project OptiFlash.xcodeproj -scheme OptiFlash \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/sim \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee app-sim-build.log
+      - name: Build app for iPhone (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild build -project OptiFlash.xcodeproj -scheme OptiFlash -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/device \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" 2>&1 | tee app-device-build.log
+      - name: Package unsigned IPA (for Sideloadly, which re-signs it)
+        run: |
+          APP=$(find build/device/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)
+          mkdir -p Payload && cp -R "$APP" Payload/
+          zip -qry OptiFlash-unsigned.ipa Payload
+          ls -l OptiFlash-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OptiFlash-unsigned-ipa
+          path: OptiFlash-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-logs
+          path: "*.log"

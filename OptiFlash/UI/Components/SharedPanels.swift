@@ -184,6 +184,7 @@ struct CameraPanel: View {
                         .frame(maxWidth: 220)
                 }
                 .padding()
+                .padding(.trailing, 56) // keep clear of the LOCK / zoom key column
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color.black.opacity(0.35))
             default:
@@ -197,6 +198,7 @@ struct CameraPanel: View {
                     .frame(maxWidth: 220)
                 }
                 .padding()
+                .padding(.trailing, 56) // keep clear of the LOCK / zoom key column
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color.black.opacity(0.35))
             }
@@ -205,7 +207,7 @@ struct CameraPanel: View {
 
     private func unavailable(_ text: String) -> some View {
         Text(text).font(.system(size: 14)).foregroundStyle(OF.displaySecondary).multilineTextAlignment(.center)
-            .padding().frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.black.opacity(0.35))
+            .padding().padding(.trailing, 56).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.black.opacity(0.35))
     }
 }
 

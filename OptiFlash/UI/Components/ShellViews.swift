@@ -11,7 +11,6 @@ struct HeaderView: View {
                 .resizable()
                 .interpolation(.high)
                 .scaledToFit()
-                .blendMode(.multiply)
                 .frame(maxWidth: 250)
                 .accessibilityLabel("OptiFlash optical communicator")
             Rectangle().fill(OF.silverShadow).frame(width: 1, height: 44)

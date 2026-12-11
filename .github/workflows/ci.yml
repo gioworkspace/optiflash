@@ -81,7 +81,9 @@ jobs:
             name=$1; shift
             xcrun simctl terminate "$UDID" "$BID" 2>/dev/null || true
             PID=$(xcrun simctl launch "$UDID" "$BID" "$@" | awk '{print $NF}')
-            sleep 6
+            sleep 8
+            # Main-thread stack, to diagnose hangs or blank screens.
+            sample "$PID" 1 -mayDie -file "screenshots/$name.sample.txt" >/dev/null 2>&1 || true
             if kill -0 "$PID" 2>/dev/null; then echo "$name: running (pid $PID) args: $*" >> screenshots/launch_report.txt
             else echo "$name: CRASHED or exited (pid $PID) args: $*" >> screenshots/launch_report.txt; fi
             xcrun simctl io "$UDID" screenshot "screenshots/$name.png"

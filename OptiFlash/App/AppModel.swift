@@ -47,9 +47,17 @@ final class AppModel: ObservableObject {
         self.sessions = sessions
         self.camera = camera
         self.benchmark = BenchmarkController(camera: camera, settings: settings, events: events, sessions: sessions)
-        mode = (UserDefaults.standard.object(forKey: "lastDialMode") as? Int).flatMap(DialMode.init(rawValue:)) ?? .test
+        let defaults = UserDefaults.standard
+        let storedMode: Int? = defaults.object(forKey: "lastDialMode") == nil ? nil : defaults.integer(forKey: "lastDialMode")
+        mode = storedMode.flatMap(DialMode.init(rawValue:)) ?? .test
         textDraft = UserDefaults.standard.string(forKey: "textDraft") ?? ""
         camera.setExposureChoice(settings.exposureChoice)
+        #if DEBUG
+        // Simulator screenshot runs only (CI): `-OFScreenshotTab archive`.
+        if let name = UserDefaults.standard.string(forKey: "OFScreenshotTab"), let start = AppTab(rawValue: name) {
+            tab = start
+        }
+        #endif
     }
 
     var cameraNeeded: Bool {

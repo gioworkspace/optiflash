@@ -5,6 +5,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -55,6 +58,54 @@ jobs:
           xcodebuild build -project OptiFlash.xcodeproj -scheme OptiFlash \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build/sim \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee app-sim-build.log
+      - name: Launch in simulator and screenshot every screen
+        run: |
+          set -euo pipefail
+          APP=$(find build/sim/Build/Products -maxdepth 2 -name 'OptiFlash.app' | head -1)
+          BID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          ios=[x for k,v in sorted(d.items(), reverse=True) if 'iOS' in k for x in v if x['name'].startswith('iPhone')]
+          pm=[x for x in ios if 'Pro Max' in x['name']]
+          print((pm or ios)[0]['udid'])")
+          xcrun simctl list devices | grep "$UDID"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl ui "$UDID" appearance light
+          xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 || true
+          xcrun simctl install "$UDID" "$APP"
+          mkdir -p screenshots
+          : > screenshots/launch_report.txt
+          shot() {
+            name=$1; shift
+            xcrun simctl terminate "$UDID" "$BID" 2>/dev/null || true
+            PID=$(xcrun simctl launch "$UDID" "$BID" "$@" | awk '{print $NF}')
+            sleep 6
+            if kill -0 "$PID" 2>/dev/null; then echo "$name: running (pid $PID) args: $*" >> screenshots/launch_report.txt
+            else echo "$name: CRASHED or exited (pid $PID) args: $*" >> screenshots/launch_report.txt; fi
+            xcrun simctl io "$UDID" screenshot "screenshots/$name.png"
+          }
+          shot 01_operate_tx   -lastDialMode 0 -OFScreenshotTab operate
+          shot 02_operate_test -lastDialMode 1 -OFScreenshotTab operate
+          shot 03_operate_rx   -lastDialMode 2 -OFScreenshotTab operate
+          shot 04_archive      -lastDialMode 1 -OFScreenshotTab archive
+          shot 05_logs         -lastDialMode 1 -OFScreenshotTab logs
+          shot 06_settings     -lastDialMode 1 -OFScreenshotTab settings
+          cat screenshots/launch_report.txt
+          find ~/Library/Logs/DiagnosticReports -name 'OptiFlash*' -newer "$APP" -exec cp {} screenshots/ \; 2>/dev/null || true
+          if grep -q CRASHED screenshots/launch_report.txt; then exit 1; fi
+      - name: Publish screenshots to ci-screenshots branch
+        if: always() && github.event_name != 'pull_request'
+        run: |
+          [ -d screenshots ] || exit 0
+          cd screenshots
+          git init -q -b ci-screenshots
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          echo "Screenshots from ${GITHUB_SHA} (run ${GITHUB_RUN_ID})" > README.md
+          git add -A && git commit -qm "Screenshots for ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" ci-screenshots
       - name: Build app for iPhone (unsigned)
         run: |
           set -o pipefail

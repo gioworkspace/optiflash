@@ -12,13 +12,12 @@ concurrency:
 jobs:
   core-tests:
     name: OptiFlashCore tests (swift test)
-    runs-on: macos-15
+    runs-on: macos-26-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Toolchain
         run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"
           xcodebuild -version
           swift --version
       - name: Python reference checks
@@ -33,13 +32,12 @@ jobs:
 
   app-build:
     name: App build (simulator + unsigned device IPA)
-    runs-on: macos-15
+    runs-on: macos-26-intel
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Toolchain
         run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"
           xcodebuild -version
           xcodebuild -showsdks
       - name: Core tests on iOS Simulator

@@ -123,11 +123,15 @@ final class TransmitEngineTests: XCTestCase {
     }
 
     func testCancelFromAnotherThreadNeverAllowsLaterOn() throws {
-        // Real clock, fast schedule, repeated to probe the cancel race.
+        // Real clock, fast schedule, repeated to probe the cancel race. On a
+        // loaded machine the engine may legitimately abort on its own
+        // (deadline overrun) before the cancel arrives; the safety property
+        // (no ON after cancel returns, final command OFF) must hold either way.
+        var userStops = 0
         for attempt in 0..<20 {
             let clock = SystemMonotonicClock()
             let torch = MockTorch(clock: clock)
-            let plan = try plan(rate: 100, seconds: 15)
+            let plan = try plan(rate: 40, seconds: 15)
             let engine = TransmitEngine(plan: plan, driver: torch, clock: clock, leadInNanoseconds: 0, thermalProvider: { .nominal })
             let done = expectation(description: "run \(attempt)")
             var record: TransmitterRecord?
@@ -141,9 +145,13 @@ final class TransmitEngineTests: XCTestCase {
             engine.cancel(.userStop) // idempotent
             wait(for: [done], timeout: 5)
             XCTAssertEqual(torch.onAfterCancel, 0, "ON command after cancel returned")
-            XCTAssertEqual(record?.outcome, .stopped(.userStop))
+            let outcome = record?.outcome
+            XCTAssertTrue(outcome == .stopped(.userStop) || outcome == .failed(.deadlineOverrun),
+                          "unexpected outcome \(String(describing: outcome))")
+            if outcome == .stopped(.userStop) { userStops += 1 }
             XCTAssertEqual(torch.commands.last?.on, false)
         }
+        XCTAssertGreaterThan(userStops, 0, "cancel race never exercised: every run overran first")
     }
 
     func testStateMachineRejectsInvalidTransitions() {

@@ -57,3 +57,14 @@ One real failure was found and fixed this way. At 100 sym/s and 240 fps (2.4 sam
 - App target build (Xcode).
 - UI rendering, screenshots and motion recording. See [VISUAL_VERIFICATION.md](VISUAL_VERIFICATION.md).
 - Any camera or torch behaviour, and any two-phone optical trial. No optical rate has been measured.
+
+## Update: macOS CI results (2026-12-11)
+
+The project is now built and tested on GitHub Actions (macOS 26 Intel runner, Xcode 26.6, Swift 6.3.3 in Swift 5 mode):
+
+- **Core tests:** 48 of 48 pass with `swift test` on macOS and with `xcodebuild test` on the iOS Simulator. The first run had 1 failure: the cancel-race stress test at 100 sym/s, where the engine correctly self-aborted on deadline overrun on the loaded CI machine before the test's cancel. That test now runs at 40 sym/s and accepts a self-abort, while still asserting that no ON follows a cancel and that the final command is OFF.
+- **App build:** the simulator and the unsigned iPhone Release build both succeed with zero Swift warnings.
+- **Launch:** all 6 screens launch and render in the simulator without crashing (screenshots on the `ci-screenshots` branch).
+- **UI tests:** 7 of 7 XCUITests pass (`OptiFlashUITests/`).
+
+Hardware (torch, camera, two-phone optical path) is still untested.

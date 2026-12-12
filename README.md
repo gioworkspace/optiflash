@@ -4,21 +4,25 @@ OptiFlash is a native Swift/SwiftUI iPhone app that measures how well one iPhone
 
 ## Build status: read this first
 
-**This project has not been compiled.** It was written on a Linux host with no Xcode, no Swift compiler and no iOS SDK. download.swift.org was blocked from that host, so even the Core package could not be compiled there. It has also never run on a simulator or an iPhone, and nothing in this folder claims otherwise.
+Verified on GitHub Actions (macOS 26, Xcode 26.6), see `.github/workflows/ci.yml`. Every push runs:
 
-Here is what actually ran on that host. Full outputs are in [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md).
+| Check | Result (commit d284d73) |
+|---|---|
+| `swift test` on macOS (48 Core tests) | 48 passed |
+| Core tests on the iOS Simulator | 48 passed |
+| App build: iOS Simulator and iPhone (unsigned Release) | builds, no code warnings |
+| Launch in simulator, screenshot all 6 screens | no crashes; screenshots on the `ci-screenshots` branch |
+| XCUITest smoke tests (tabs, rapid switching, dial, blocked TX/RX without hardware, gated Morse, settings) | 7 passed |
+| Unsigned IPA | published as the `latest-build` release when all of the above pass |
 
-| Check | Command | Result |
-|---|---|---|
-| Pack reference codec self-check | `python3 -I <pack>/protocol/reference_codec.py --check` | PASS |
-| Fixture identical to pack | `cmp` of `golden_vectors.json` | identical |
-| Swift syntax parse (tree-sitter, **not** a compile) | `python3 -I tools/swift_syntax_check.py OptiFlash Packages` | 48 files, 0 parse errors |
-| Python mirror of the receiver algorithms (synthetic signals) | `python3 -I tools/receiver_model.py` | 10 PASS cases, 5 INFO cases all decoded |
-| Swift XCTest suite (48 tests) | `swift test --package-path Packages/OptiFlashCore` | **Written, not executed** |
-| App build | Xcode | **Not built** |
-| Hardware | two iPhones | **Not tested** |
+**Not tested:** real camera, torch and any two-phone optical trial. The simulator has neither, so those paths only run on a real iPhone.
 
-Expect some first-build compile errors. The code was reviewed by hand for common Swift 5/Xcode 16 problems, but only a real compiler can confirm it. Fix any errors before the hardware trials, then run the Core tests.
+### Install with Sideloadly
+
+1. Download `OptiFlash-unsigned.ipa` from the repo's [latest-build release](https://github.com/gioworkspace/optiflash/releases/tag/latest-build).
+2. Connect the iPhone by cable, open Sideloadly, drag the IPA in, enter your Apple Account and press Start.
+3. On the iPhone, trust your account under Settings › General › VPN & Device Management, and turn on Developer Mode under Settings › Privacy & Security.
+4. With a free Apple Account, the install expires after 7 days. Re-sideload it to renew.
 
 ## Requirements
 

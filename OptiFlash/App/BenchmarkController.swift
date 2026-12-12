@@ -33,7 +33,7 @@ final class BenchmarkController: ObservableObject {
     enum SessionKind { case benchmark, message }
     @Published private(set) var sessionKind: SessionKind = .benchmark
     @Published var messageRate: Int {
-        didSet { UserDefaults.standard.set(messageRate, forKey: "messageRate") }
+        didSet { UserDefaults.standard.set(messageRate, forKey: "messageRateV2") }
     }
     @Published var messageLineCode: LineCode = .nrz
     /// Live, then final, reassembly on the receiving phone.
@@ -41,7 +41,8 @@ final class BenchmarkController: ObservableObject {
     @Published private(set) var rxMessageOutcome: String?
     @Published private(set) var txMessageSymbols = 0
     @Published private(set) var txMessageOutcome: String?
-    static let messageRates = [10, 20, 40]
+    /// 40/s was dropped: with real torch switching lag it cannot be decoded reliably.
+    static let messageRates = [10, 20]
 
     let camera: CameraController
     let settings: SettingsStore
@@ -66,8 +67,8 @@ final class BenchmarkController: ObservableObject {
         var initial = settings.load(TestConfiguration.self, key: "testConfiguration") ?? TestConfiguration()
         initial.torchLevel = settings.defaultTorchLevel
         configuration = initial
-        let storedRate = UserDefaults.standard.integer(forKey: "messageRate")
-        messageRate = Self.messageRates.contains(storedRate) ? storedRate : 20
+        let storedRate = UserDefaults.standard.integer(forKey: "messageRateV2")
+        messageRate = Self.messageRates.contains(storedRate) ? storedRate : 10
         thermalObserver = NotificationCenter.default.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification,
                                                                  object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.thermalChanged() }
@@ -119,9 +120,15 @@ final class BenchmarkController: ObservableObject {
 
     func messagePlan(_ content: OpticalContent) -> Result<ReferencePlan, Error> {
         Result {
-            try ReferencePlan(content: content, messageID: UInt16.random(in: 1...UInt16.max), symbolRate: messageRate,
+            try ReferencePlan(content: content, messageID: Self.messageID(for: content), symbolRate: messageRate,
                               lineCode: messageLineCode, torchLevel: configuration.torchLevel)
         }
+    }
+
+    /// Same content, same ID: sending again lets the receiver fill in parts it
+    /// missed the first time instead of starting over.
+    static func messageID(for content: OpticalContent) -> UInt16 {
+        max(1, CRC16.ccittFalse(content.serialized()))
     }
 
     func messageTransmitBlockers(_ content: OpticalContent?) -> [String] {
@@ -217,7 +224,11 @@ final class BenchmarkController: ObservableObject {
 
     private func finishMessageReceive(autoReason: String?) {
         if let live = camera.snapshot.message { rxMessage = live }
-        camera.finishRecording(thresholdMode: settings.thresholdMode) { [weak self] _ in
+        let id = sessionID
+        let context = exportContext(camera: camera.cameraContext())
+        let distance = distanceNote
+        let ambient = ambientNote
+        camera.finishRecording(thresholdMode: settings.thresholdMode) { [weak self] record in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 let received = self.rxMessage
@@ -245,6 +256,15 @@ final class BenchmarkController: ObservableObject {
                                 session: self.sessionID, details: details)
                 if self.machine.phase.isTerminal { self.machine.transition(to: .idle) }
                 self.sessionKind = .benchmark
+                // Save the receive log (raw signal + decoder events) to the Archive.
+                guard let record, let configuration = record.configuration else { return }
+                Task {
+                    let bundle = await Task.detached(priority: .userInitiated) {
+                        BenchmarkExport.messageReceiver(record: record, message: received, context: context, outcome: outcome)
+                    }.value
+                    await self.persist(bundle: bundle, id: id, role: .receiver, configuration: configuration,
+                                       context: context, distance: distance, ambient: ambient)
+                }
             }
         }
     }

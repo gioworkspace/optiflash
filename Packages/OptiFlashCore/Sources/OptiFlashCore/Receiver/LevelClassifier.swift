@@ -46,9 +46,22 @@ public final class LevelClassifier {
     private var lastRecompute = -Double.infinity
     private let recomputeInterval = 1.0 / 30.0
     private let minimumSamples = 6
+    /// Level hold (light messages): when the window only holds one level (a
+    /// long ON or OFF run), the percentile span collapses and noise would be
+    /// classified as signal. With a hold, a span below 60% of the last good
+    /// span keeps the last good levels for up to `holdSeconds`.
+    public let holdSeconds: Double?
+    private var heldLevels: (low: Double, high: Double, time: Double)?
+    /// With a hold, the ON/OFF span must also be at least this many times the
+    /// frame-to-frame noise (sigma from the median successive difference), so
+    /// camera noise alone never calibrates as a signal.
+    public let minimumNoiseMultiple = 8.0
+    private var requiredSpan: Double
 
     public init(mode: ThresholdMode = .automatic, windowSeconds: Double, minimumContrast: Double = 0.04,
-                hysteresisFraction: Double = 0.15, manualBand: Double = 0.02) {
+                hysteresisFraction: Double = 0.15, manualBand: Double = 0.02, holdSeconds: Double? = nil) {
+        self.holdSeconds = holdSeconds
+        self.requiredSpan = minimumContrast
         self.mode = mode
         self.windowSeconds = max(0.5, windowSeconds)
         self.minimumContrast = minimumContrast
@@ -70,7 +83,7 @@ public final class LevelClassifier {
     public func classify(time: Double, signal: Double) -> ClassifiedSample {
         append(time: time, value: signal)
         if time - lastRecompute >= recomputeInterval || cachedLow == nil {
-            recomputeLevels()
+            recomputeLevels(time: time)
             lastRecompute = time
         }
         let low = cachedLow
@@ -94,7 +107,7 @@ public final class LevelClassifier {
                                         reason: "calibrating: too few samples")
             }
             let span = high - low
-            guard span >= minimumContrast else {
+            guard span >= requiredSpan else {
                 return ClassifiedSample(time: time, signal: signal, low: low, high: high, thresholdLow: nil,
                                         thresholdHigh: nil, normalized: nil, state: .unknown, confidence: 0,
                                         reason: "insufficient ON/OFF contrast")
@@ -122,11 +135,39 @@ public final class LevelClassifier {
         }
     }
 
-    private func recomputeLevels() {
+    private func recomputeLevels(time: Double) {
         let active = values[head...]
         guard active.count >= minimumSamples else { cachedLow = nil; cachedHigh = nil; return }
         let sorted = active.sorted()
-        cachedLow = Stats.percentileSorted(sorted, 0.05)
-        cachedHigh = Stats.percentileSorted(sorted, 0.95)
+        guard let low = Stats.percentileSorted(sorted, 0.05), let high = Stats.percentileSorted(sorted, 0.95) else {
+            cachedLow = nil; cachedHigh = nil; return
+        }
+        cachedLow = low
+        cachedHigh = high
+        guard let holdSeconds else { return }
+        var differences: [Double] = []
+        differences.reserveCapacity(active.count)
+        var previous: Double?
+        for value in active {
+            if let previous { differences.append(abs(value - previous)) }
+            previous = value
+        }
+        differences.sort()
+        let sigma = differences.isEmpty ? 0 : differences[differences.count / 2] / 0.954
+        let need = max(minimumContrast, minimumNoiseMultiple * sigma)
+        let span = high - low
+        if let held = heldLevels, time - held.time < holdSeconds {
+            if span < 0.6 * (held.high - held.low) {
+                cachedLow = held.low
+                cachedHigh = held.high
+                requiredSpan = minimumContrast
+                return
+            }
+            if span >= need { heldLevels = (low, high, time) }
+            requiredSpan = minimumContrast
+        } else {
+            if span >= need { heldLevels = (low, high, time) }
+            requiredSpan = need
+        }
     }
 }

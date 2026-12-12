@@ -160,7 +160,7 @@ public final class ReceiverPipeline {
 
     /// - Parameter configuration: nil = monitor only (live trace, no decoding, no recording).
     /// - Parameter messageMode: receive light messages (rate and line code from
-    ///   `configuration`); nothing is recorded for export.
+    ///   `configuration`); the raw signal is recorded for the diagnostic log.
     public init(configuration: TestConfiguration?, thresholdMode: ThresholdMode, expectedFrameInterval: Double?,
                 maxRows: Int = 250_000, traceSeconds: Double = 3.0, messageMode: Bool = false) {
         self.messageMode = messageMode && configuration != nil
@@ -168,12 +168,15 @@ public final class ReceiverPipeline {
         self.thresholdMode = thresholdMode
         self.expectedFrameInterval = expectedFrameInterval
         let rate = Double(configuration?.symbolRate ?? 10)
-        classifier = LevelClassifier(mode: thresholdMode, windowSeconds: LevelClassifier.recommendedWindow(symbolRate: rate))
+        let window = LevelClassifier.recommendedWindow(symbolRate: rate)
+        classifier = LevelClassifier(mode: thresholdMode, windowSeconds: window,
+                                     holdSeconds: (messageMode && configuration != nil) ? max(10, 3 * window) : nil)
         if let configuration, messageMode {
-            clock = SymbolClock(nominalRate: Double(configuration.symbolRate))
+            clock = SymbolClock(nominalRate: Double(configuration.symbolRate), compensatesAsymmetry: true)
             decoder = StreamDecoder(configuration: .messages(lineCode: configuration.lineCode))
             snapshotState.message = MessageAssembler()
-            recording = false
+            // Recorded so a failed reception can be saved and diagnosed.
+            recording = true
         } else if let configuration, let decoderConfiguration = DecoderConfiguration(configuration: configuration) {
             clock = SymbolClock(nominalRate: Double(configuration.symbolRate))
             decoder = StreamDecoder(configuration: decoderConfiguration)
@@ -283,7 +286,7 @@ public final class ReceiverPipeline {
         return nil
     }
 
-    public static let messageIdleTimeout = 30.0
+    public static let messageIdleTimeout = 90.0
     public static let messageListenTimeout = 600.0
 
     public func finish() -> ReceiverRecord {

@@ -80,6 +80,96 @@ final class MessageTests: XCTestCase {
         XCTAssertEqual(pipeline.snapshot.packetsValid, 0)
     }
 
+    /// Real torches switch late and unevenly. Every combination here must
+    /// deliver the whole message: 10 and 20 symbols/s, 240 and 60 fps, ON lag
+    /// or OFF lag up to 30 ms (10/s) / 20 ms (20/s), 3 ms command jitter.
+    func testTorchLagAndJitterStillDeliverText() throws {
+        let text = String("Hey! This message was sent with a flashlight. 100 characters long, ok?? xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx".prefix(100))
+        for (rate, maxLag) in [(10, 0.030), (20, 0.020)] {
+            let plan = try ReferencePlan(content: .text(text), messageID: 0x0BAD, symbolRate: rate, lineCode: .nrz, torchLevel: 0.05)
+            for fps in [240.0, 60.0] where !(rate == 20 && fps == 60) {
+                for lag in [0.0, 0.010, maxLag] {
+                    for (onDelay, offDelay) in [(lag, 0.0), (0.0, lag * 0.6)] {
+                        var camera = SyntheticCamera(fps: fps)
+                        camera.onDelay = onDelay
+                        camera.offDelay = offDelay
+                        camera.edgeJitter = 0.003
+                        camera.noise = 0.015
+                        camera.seed = UInt64(rate * 1000 + Int(fps) + Int(lag * 1000))
+                        let pipeline = receive(plan, camera: camera, rate: rate)
+                        XCTAssertEqual(pipeline.snapshot.message?.content, .text(text),
+                                       "rate \(rate)/s, \(Int(fps)) fps, on lag \(onDelay), off lag \(offDelay)")
+                    }
+                }
+            }
+        }
+    }
+
+    /// Black and white areas are long runs of 0x00/0xFF; whitening must keep
+    /// the receiver locked through them.
+    func testBlackAndWhiteImageWithTorchLag() throws {
+        let luma = (0..<(16 * 16)).map { $0 < 128 ? 0.0 : 1.0 }
+        let image = try XCTUnwrap(TinyImage.quantize(luma: luma, width: 16, height: 16, bitsPerPixel: 1))
+        for rate in [10, 20] {
+            let plan = try ReferencePlan(content: .image(image), messageID: 0x0B0B, symbolRate: rate, lineCode: .nrz, torchLevel: 0.05)
+            var camera = SyntheticCamera(fps: 240)
+            camera.onDelay = 0.015
+            camera.edgeJitter = 0.003
+            camera.noise = 0.015
+            let pipeline = receive(plan, camera: camera, rate: rate)
+            XCTAssertEqual(pipeline.snapshot.message?.content, .image(image), "rate \(rate)/s")
+        }
+    }
+
+    /// Dark-room camera noise before the flash starts must not calibrate or
+    /// lock the receiver onto garbage.
+    func testNoiseBeforeTransmissionDoesNotSpoilReception() throws {
+        let plan = try ReferencePlan(content: .text("noise first"), messageID: 3, symbolRate: 20, lineCode: .nrz, torchLevel: 0.05)
+        for seed in UInt64(1)...6 {
+            var camera = SyntheticCamera(fps: 240)
+            camera.noise = 0.02
+            camera.txStart = 4
+            camera.seed = seed
+            camera.onDelay = 0.01
+            let pipeline = receive(plan, camera: camera, rate: 20)
+            XCTAssertEqual(pipeline.snapshot.message?.content, .text("noise first"), "seed \(seed)")
+        }
+    }
+
+    func testWhiteningRoundTripsAndBreaksRuns() {
+        let zeros = [UInt8](repeating: 0, count: 43)
+        let whitened = Wire.whitenMessage(zeros)
+        XCTAssertEqual(Wire.whitenMessage(whitened), zeros)
+        var longest = 0, run = 0, previous: Bool?
+        for bit in Bits.msbFirst(whitened) {
+            run = bit == previous ? run + 1 : 1
+            previous = bit
+            longest = max(longest, run)
+        }
+        XCTAssertLessThan(longest, 16)
+        let bits: [Bool?] = Bits.msbFirst(whitened).map { $0 }
+        XCTAssertEqual(Wire.whitenMessage(bits: bits).compactMap { $0 }, Bits.msbFirst(zeros))
+    }
+
+    func testResendingSameContentFillsGaps() throws {
+        var assembler = MessageAssembler()
+        let bytes = OpticalContent.text(String(repeating: "abcdefgh", count: 8)).serialized()
+        let chunks = stride(from: 0, to: bytes.count, by: 32).map { Array(bytes[$0..<min($0 + 32, bytes.count)]) }
+        func observe(_ index: Int) -> PacketObservation {
+            PacketObservation(status: .valid, sequence: index, totalPackets: chunks.count, payloadLength: chunks[index].count,
+                              payloadBits: [], payload: chunks[index], time: Double(index), error: nil,
+                              frameType: BenchmarkFrame.messageType, sessionTag: 77)
+        }
+        assembler.add(observe(0))
+        assembler.add(observe(2))
+        XCTAssertFalse(assembler.isComplete)
+        // Second send of the same content (same ID): only the missing part is new.
+        assembler.add(observe(0))
+        assembler.add(observe(1))
+        XCTAssertTrue(assembler.isComplete)
+        XCTAssertEqual(assembler.duplicates, 1)
+    }
+
     func testSafetyLimitAndEstimate() {
         let estimate = MessageEstimate(contentBytes: 33, symbolRate: 10, lineCode: .nrz)
         XCTAssertEqual(estimate.packets, 2)

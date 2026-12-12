@@ -216,6 +216,12 @@ public final class StreamDecoder {
         return configuration.lineCode.decode(symbols)
     }
 
+    /// Frame bits after the sync word; message frames are de-whitened.
+    private func frameBits(from start: Int, symbolCount: Int) -> [Bool?] {
+        let bits = decodeBits(from: start, symbolCount: symbolCount)
+        return configuration.acceptsMessages ? Wire.whitenMessage(bits: bits) : bits
+    }
+
     private func rejectCandidate(reason: String, time: Double) -> [DecoderEvent] {
         phase = .searching
         scanFrom = candidateStart + 1
@@ -227,7 +233,7 @@ public final class StreamDecoder {
         let headerSymbols = BenchmarkFrame.headerLength * 8 * perBit
         guard end >= syncEnd + headerSymbols else { return ([], false) }
         let time = symbol(at: syncEnd).slotStart
-        let headerBits = decodeBits(from: syncEnd, symbolCount: headerSymbols)
+        let headerBits = frameBits(from: syncEnd, symbolCount: headerSymbols)
         guard headerBits.allSatisfy({ $0 != nil }), let headerBytes = Bits.bytes(fromMSBFirst: headerBits.map { $0! }) else {
             return (rejectCandidate(reason: "erasure in header", time: time), true)
         }
@@ -258,7 +264,7 @@ public final class StreamDecoder {
         let frameBytes = BenchmarkFrame.overheadBytes + header.payloadLength
         let frameSymbols = frameBytes * 8 * perBit
         guard end >= syncEnd + frameSymbols else { return ([], false) }
-        let bits = decodeBits(from: syncEnd, symbolCount: frameSymbols)
+        let bits = frameBits(from: syncEnd, symbolCount: frameSymbols)
         let payloadRange = (BenchmarkFrame.headerLength * 8)..<((BenchmarkFrame.headerLength + header.payloadLength) * 8)
         let payloadBits = Array(bits[payloadRange])
         let status: PacketStatus

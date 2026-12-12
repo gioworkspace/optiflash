@@ -367,6 +367,98 @@ public enum BenchmarkExport {
                             resultLines: verification.lines, outcome: outcome)
     }
 
+    public static let decoderEventHeader = ["test_id", "pts_seconds", "event", "sequence", "total_packets",
+        "payload_length", "status", "message_id_hex", "detail"]
+
+    /// Light-message receive log: raw camera signal and every decoder event,
+    /// so a failed reception can be diagnosed offline. The message content is
+    /// included only as the receiver verified it.
+    public static func messageReceiver(record: ReceiverRecord, message: MessageAssembler?, context: ExportContext,
+                                       outcome: String) -> ExportBundle {
+        let configuration = record.configuration ?? TestConfiguration(testID: "RXMSG")
+        let testID = configuration.testID
+        let rawRows: [[String?]] = record.rows.map { row in
+            [testID, row.eventType.rawValue, CSV.field(row.frameIndex), CSV.field(row.ptsSeconds),
+             CSV.field(row.arrivalNanoseconds), CSV.field(row.relativeSeconds), CSV.field(row.frameIntervalMs),
+             CSV.field(row.roiLuma), CSV.field(row.backgroundLuma), CSV.field(row.normalizedLuma),
+             CSV.field(row.thresholdLow), CSV.field(row.thresholdHigh), row.state?.rawValue,
+             CSV.field(row.confidence), CSV.field(row.symbolIndex), CSV.field(row.timingGap), row.dropReason,
+             CSV.field(row.exposureSeconds), CSV.field(row.iso)]
+        }
+        var eventRows: [[String?]] = []
+        for event in record.decoderEvents {
+            switch event {
+            case .acquisition(let time):
+                eventRows.append([testID, CSV.field(time), "acquisition", nil, nil, nil, nil, nil, nil])
+            case .packet(let packet):
+                eventRows.append([testID, CSV.field(packet.time), "packet", CSV.field(packet.sequence),
+                                  CSV.field(packet.totalPackets), CSV.field(packet.payloadLength), packet.status.rawValue,
+                                  String(format: "%04X", packet.sessionTag), packet.error])
+            case .candidateRejected(let time, let reason):
+                eventRows.append([testID, CSV.field(time), "candidate_rejected", nil, nil, nil, nil, nil, reason])
+            case .signalLost(let time, let reason):
+                eventRows.append([testID, CSV.field(time), "signal_lost", nil, nil, nil, nil, nil, reason])
+            case .rawSymbol, .rawComplete:
+                break
+            }
+        }
+        let files = [
+            ExportFile(name: "raw_signal.csv", data: Data(CSV.document(header: rawSignalHeader, rows: rawRows).utf8)),
+            ExportFile(name: "decoder_events.csv", data: Data(CSV.document(header: decoderEventHeader, rows: eventRows).utf8))
+        ]
+        var content: JSONValue = .null
+        switch message?.content {
+        case .text(let text): content = .object([("kind", .string("text")), ("text", .string(text))])
+        case .image(let image): content = .object([("kind", .string("image")), ("width", .int(image.width)),
+                                                   ("height", .int(image.height)), ("bits_per_pixel", .int(image.bitsPerPixel))])
+        case nil: break
+        }
+        let frameIntervals = record.frameIntervalsMs
+        let meanInterval = frameIntervals.isEmpty ? nil : frameIntervals.reduce(0, +) / Double(frameIntervals.count)
+        let results: JSONValue = .object([
+            ("schemaVersion", .string(schemaVersion)),
+            ("session", sessionJSON(role: .receiver, configuration: configuration, context: context, outcome: outcome)),
+            ("hardware", hardwareJSON(context: context)),
+            ("message", .object([
+                ("symbol_rate", .int(configuration.symbolRate)),
+                ("line_code", .string(configuration.lineCode.rawValue)),
+                ("message_id_hex", .str(message?.messageID.map { String(format: "%04X", $0) })),
+                ("packets_received", .int(message?.receivedPackets)),
+                ("packets_total", .int(message?.totalPackets)),
+                ("crc_failures", .int(message?.crcFailures)),
+                ("erasures_or_incomplete", .int(message?.erasures)),
+                ("duplicates", .int(message?.duplicates)),
+                ("complete", .bool(message?.isComplete ?? false)),
+                ("content", content)
+            ])),
+            ("receiver", .object([
+                ("frames", .int(record.frameCount)),
+                ("drops", .int(record.dropCount)),
+                ("mean_frame_interval_ms", .num(meanInterval)),
+                ("acquisition_pts_s", .num(record.acquisitionTime)),
+                ("sync_detections", .int(record.syncDetections)),
+                ("clock_locks", .int(record.clockLockCount)),
+                ("signal_losses", .int(record.signalLossCount)),
+                ("symbol_period_estimate_s", .num(record.clockPeriodEstimate)),
+                ("on_level_mean", .num(record.onStats.count > 0 ? record.onStats.mean : nil)),
+                ("off_level_mean", .num(record.offStats.count > 0 ? record.offStats.mean : nil)),
+                ("unknown_samples", .int(record.unknownSamples)),
+                ("row_overflow", .int(record.rowOverflow))
+            ])),
+            ("files", .array((["manifest.json", "message_results.json"] + files.map(\.name)).map { .string($0) }))
+        ])
+        let all = [ExportFile(name: "message_results.json", data: results.data)] + files
+        let manifest = manifestJSON(role: .receiver, configuration: configuration, context: context,
+                                    files: ["manifest.json"] + all.map(\.name),
+                                    notes: ["Light message receive log for diagnosis. No reference payload is used."])
+        return ExportBundle(folderName: folderName(role: .receiver, configuration: configuration, context: context),
+                            files: [ExportFile(name: "manifest.json", data: manifest.data)] + all,
+                            resultLines: [ResultLine(label: "Outcome", value: outcome),
+                                          ResultLine(label: "Packets", value: "\(message?.receivedPackets ?? 0)/\(message?.totalPackets ?? 0)"),
+                                          ResultLine(label: "Damaged packets", value: "\((message?.crcFailures ?? 0) + (message?.erasures ?? 0))")],
+                            outcome: outcome)
+    }
+
     /// Writes each file atomically into `directory/folderName`.
     @discardableResult
     public static func write(_ bundle: ExportBundle, into directory: URL) throws -> URL {

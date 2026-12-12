@@ -191,7 +191,7 @@ extension ReferencePlan {
         for (index, frame) in frames.enumerated() {
             symbols += Wire.packetPreamble
             segments += Array(repeating: .packetPreamble(packet: index), count: Wire.packetPreambleSymbolCount)
-            let body = lineCode.encode(Bits.msbFirst(frame.serialized()))
+            let body = lineCode.encode(Bits.msbFirst(Wire.whitenMessage(frame.serialized())))
             symbols += body
             segments += Array(repeating: .packetBody(packet: index), count: body.count)
         }

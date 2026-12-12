@@ -21,6 +21,26 @@ public enum Wire {
     /// Exactly 8 final OFF symbols reserved in every schedule.
     public static let finalGuardSymbols = 8
 
+    /// Light-message whitening: every message frame byte (header, payload,
+    /// CRC) is XORed with this fixed keystream so that long runs of 0x00/0xFF
+    /// (header zeros, black or white image areas) still flash regularly and
+    /// the receiver keeps its clock. Not encryption.
+    public static let messageWhitening: [UInt8] = XorShift32.bytes(seed: 0x4F50_5446, count: 64) ?? []
+
+    public static func whitenMessage(_ bytes: [UInt8]) -> [UInt8] {
+        bytes.enumerated().map { $0.element ^ messageWhitening[$0.offset % messageWhitening.count] }
+    }
+
+    /// Whitening on decoded bits (erasures stay erasures).
+    public static func whitenMessage(bits: [Bool?]) -> [Bool?] {
+        bits.enumerated().map { index, bit in
+            guard let bit else { return nil }
+            let key = messageWhitening[(index / 8) % messageWhitening.count]
+            let keyBit = (key >> UInt8(7 - index % 8)) & 1 == 1
+            return bit != keyBit
+        }
+    }
+
     public static var acquisitionSymbolCount: Int { acquisition.count }
     public static var packetPreambleSymbolCount: Int { packetPreamble.count }
     /// Acquisition + final guard = 72 symbols of fixed per-trial overhead.

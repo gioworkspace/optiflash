@@ -41,7 +41,7 @@ struct MessageRatePicker: View {
     @EnvironmentObject private var benchmark: BenchmarkController
     var body: some View {
         LabeledMenuPicker(caption: "Speed (both phones)", options: BenchmarkController.messageRates.map { rate in
-            (rate, rate == 10 ? "10 /s · tested" : "\(rate) /s")
+            (rate, rate == 10 ? "10 /s · recommended" : "\(rate) /s · faster, less reliable")
         }, selection: $benchmark.messageRate, enabled: !benchmark.isActive)
     }
 }
@@ -319,6 +319,10 @@ struct MessageReceivePanel: View {
             if let message, message.crcFailures + message.erasures > 0 {
                 Text("\(message.crcFailures + message.erasures) damaged packet(s) rejected — not shown.")
                     .font(.system(size: 12)).foregroundStyle(OF.warning)
+            }
+            if let message, message.totalPackets > 0, !message.isComplete {
+                Text("Parts missing? Keep receiving and ask the sender to press TRANSMIT again with the same message — the gaps fill in.")
+                    .font(.system(size: 12)).foregroundStyle(OF.displaySecondary)
             }
             if let outcome = benchmark.rxMessageOutcome, !receiving {
                 Text(outcome).font(.system(size: 13, weight: .medium))

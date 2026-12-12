@@ -34,6 +34,12 @@ struct SyntheticCamera {
     var listenAfterEnd = 2.0
     var blocked = false
     var seed: UInt64 = 7
+    /// Real-torch model: the LED turns ON `onDelay` after its command and OFF
+    /// `offDelay` after its command; each command also starts up to
+    /// |N(0, edgeJitter)| late. All zero = ideal symbols (original model).
+    var onDelay = 0.0
+    var offDelay = 0.0
+    var edgeJitter = 0.0
 
     func frames(for symbols: [Bool], rate: Double) -> [FrameInput] {
         var rng = SplitMix64(seed: seed)
@@ -42,8 +48,33 @@ struct SyntheticCamera {
         var out: [FrameInput] = []
         var index = 0
         var t = 0.0
+        var edges: [(time: Double, on: Bool)] = []
+        let realistic = onDelay != 0 || offDelay != 0 || edgeJitter != 0
+        if realistic {
+            var previous = false
+            for (index, symbol) in symbols.enumerated() where symbol != previous {
+                let command = txStart + Double(index) * period + abs(edgeJitter * rng.gaussian())
+                edges.append((command + (symbol ? onDelay : offDelay), symbol))
+                previous = symbol
+            }
+        }
+        func realisticOnFraction(_ a: Double, _ b: Double) -> Double {
+            var state = false
+            var covered = 0.0
+            var last = a
+            for edge in edges {
+                if edge.time <= a { state = edge.on; continue }
+                if edge.time >= b { break }
+                if state { covered += edge.time - last }
+                last = edge.time
+                state = edge.on
+            }
+            if state { covered += b - last }
+            return covered / max(b - a, 1e-9)
+        }
         func onFraction(_ a: Double, _ b: Double) -> Double {
             if blocked { return 0 }
+            if realistic { return realisticOnFraction(a, b) }
             var covered = 0.0
             let first = max(0, Int(((a - txStart) / period).rounded(.down)))
             let last = min(symbols.count - 1, Int(((b - txStart) / period).rounded(.down)))

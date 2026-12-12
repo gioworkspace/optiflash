@@ -151,8 +151,11 @@ public struct MessageEstimate: Equatable, Sendable {
         seconds = Double(symbols) / Double(max(symbolRate, 1))
     }
 
-    /// Continuous torch sessions are capped like benchmark trials.
-    public var fitsSafetyLimit: Bool { seconds <= Double(TestConfiguration.maximumDurationSeconds) }
+    /// Light messages may flash for up to 6 minutes (user decision 2026-12-12;
+    /// benchmark trials keep the 120 s cap). The thermal guard still stops
+    /// any session early if the phone reports serious heat.
+    public static let maximumSeconds = 360
+    public var fitsSafetyLimit: Bool { seconds <= Double(Self.maximumSeconds) }
 }
 
 public enum MessageError: Error, Equatable, CustomStringConvertible {
@@ -165,7 +168,7 @@ public enum MessageError: Error, Equatable, CustomStringConvertible {
         case .empty: return "Nothing to send."
         case .tooLarge(let bytes): return "Message is \(bytes) bytes; the limit is \(OpticalContent.maxBytes)."
         case .tooLong(let seconds):
-            return String(format: "Sending would keep the flash running for %.0f s; the safety limit is %d s. Shorten it or choose a faster rate.", seconds, TestConfiguration.maximumDurationSeconds)
+            return String(format: "Sending would keep the flash running for %.0f s; the safety limit is %d s. Shorten it or choose a faster rate.", seconds, MessageEstimate.maximumSeconds)
         }
     }
 }

@@ -136,7 +136,7 @@ struct ImageTransmitPanel: View {
     @EnvironmentObject private var benchmark: BenchmarkController
     @State private var item: PhotosPickerItem?
     @State private var source: UIImage?
-    // 16×16, 4 grays: about 102 s at 10/s, so the default fits the 120 s limit at either speed.
+    // 16×16, 4 grays: about 102 s at 10/s, well inside the message flash limit at either speed.
     @State private var size = 16
     @State private var bitsPerPixel = 2
     @State private var loadError: String?
@@ -148,7 +148,7 @@ struct ImageTransmitPanel: View {
     }
 
     /// " · too long" when that size/gray choice cannot be sent within the
-    /// 120 s torch limit at this speed (the picker still allows it; the
+    /// message flash limit at this speed (the picker still allows it; the
     /// transmit button explains why it is blocked).
     static func fitNote(size: Int, bitsPerPixel: Int, rate: Int) -> String {
         let bytes = 1 + 3 + (size * size * bitsPerPixel + 7) / 8
@@ -302,7 +302,7 @@ struct MessageReceivePanel: View {
                 Label(blocker, systemImage: "exclamationmark.triangle").font(.system(size: 13)).foregroundStyle(OF.warning)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Text("Start receiving first, aim the target at the sender's flash, then the sender presses TRANSMIT. Both phones must use the same speed.")
+            Text("Put the sender's flash right in the middle of the target box and tap LOCK (rest both phones on something steady). Then start receiving, and the sender presses TRANSMIT. Both phones must use the same speed.")
                 .font(.system(size: 12)).foregroundStyle(OF.navyText.opacity(0.8))
                 .frame(maxWidth: .infinity, alignment: .leading)
         }

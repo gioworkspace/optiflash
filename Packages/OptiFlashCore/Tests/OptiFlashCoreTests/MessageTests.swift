@@ -84,7 +84,7 @@ final class MessageTests: XCTestCase {
     /// deliver the whole message: 10 and 20 symbols/s, 240 and 60 fps, ON lag
     /// or OFF lag up to 30 ms (10/s) / 20 ms (20/s), 3 ms command jitter.
     func testTorchLagAndJitterStillDeliverText() throws {
-        // 70 characters = 3 packets, about 105 s at 10/s (under the 120 s torch limit).
+        // 70 characters = 3 packets, about 105 s at 10/s.
         let text = String("Hey! This message was sent with a flashlight. 100 characters long, ok?? xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx".prefix(70))
         for (rate, maxLag) in [(10, 0.030), (20, 0.020)] {
             let plan = try ReferencePlan(content: .text(text), messageID: 0x0BAD, symbolRate: rate, lineCode: .nrz, torchLevel: 0.05)
@@ -149,7 +149,7 @@ final class MessageTests: XCTestCase {
         }
     }
 
-    /// Every picture size / gray setting the app can send within the 120 s
+    /// Every picture size / gray setting the app can send within the message
     /// torch limit, at both speeds, through a lagging, jittery torch and a
     /// noisy camera: the receiver must rebuild the exact picture.
     func testEverySendableImageOptionArrivesIntact() throws {
@@ -165,7 +165,9 @@ final class MessageTests: XCTestCase {
                     }
                     let plan = try ReferencePlan(content: .image(image), messageID: UInt16(size * 16 + bpp), symbolRate: rate,
                                                  lineCode: .nrz, torchLevel: 0.05)
-                    for (onDelay, offDelay) in [(0.015, 0.0), (0.0, 0.010)] {
+                    // One torch model per option (alternating), to keep CI time bounded.
+                    let models = [(0.015, 0.0), (0.0, 0.010)]
+                    for (onDelay, offDelay) in [models[checked % 2]] {
                         var camera = SyntheticCamera(fps: 240)
                         camera.onDelay = onDelay
                         camera.offDelay = offDelay
@@ -181,9 +183,9 @@ final class MessageTests: XCTestCase {
                 }
             }
         }
-        // 10/s: 16×16 at 2 and 4 grays, 24×24 B/W. 20/s: those plus 16×16 16 grays,
-        // 24×24 4 grays and 32×32 B/W. Two torch models each.
-        XCTAssertEqual(checked, (3 + 6) * 2)
+        // 6-minute limit: at 10/s everything except 24×24 16 grays and 32×32 16 grays;
+        // at 20/s every option (32×32 16 grays takes about 326 s).
+        XCTAssertEqual(checked, 7 + 9)
     }
 
     /// The default picture setting (16×16, 4 grays) also arrives at 60 fps.

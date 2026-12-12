@@ -38,7 +38,7 @@ jobs:
   app-build:
     name: App build (simulator + unsigned device IPA)
     runs-on: macos-26-intel
-    timeout-minutes: 40
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - name: Toolchain

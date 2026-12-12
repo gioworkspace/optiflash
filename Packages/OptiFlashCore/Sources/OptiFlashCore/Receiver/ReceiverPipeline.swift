@@ -79,6 +79,8 @@ public struct ReceiverSnapshot: Sendable {
     public var plannedPackets = 0
     public var listeningSeconds = 0.0
     public var clipped = false
+    /// Message mode only: what has been reassembled so far.
+    public var message: MessageAssembler?
     public init() {}
 }
 
@@ -128,6 +130,8 @@ public final class ReceiverPipeline {
     public let configuration: TestConfiguration?
     public let thresholdMode: ThresholdMode
     public let expectedFrameInterval: Double?
+    public let messageMode: Bool
+    private var assembler = MessageAssembler()
 
     private let classifier: LevelClassifier
     private let clock: SymbolClock?
@@ -155,14 +159,22 @@ public final class ReceiverPipeline {
     private var snapshotState = ReceiverSnapshot()
 
     /// - Parameter configuration: nil = monitor only (live trace, no decoding, no recording).
+    /// - Parameter messageMode: receive light messages (rate and line code from
+    ///   `configuration`); nothing is recorded for export.
     public init(configuration: TestConfiguration?, thresholdMode: ThresholdMode, expectedFrameInterval: Double?,
-                maxRows: Int = 250_000, traceSeconds: Double = 3.0) {
+                maxRows: Int = 250_000, traceSeconds: Double = 3.0, messageMode: Bool = false) {
+        self.messageMode = messageMode && configuration != nil
         self.configuration = configuration
         self.thresholdMode = thresholdMode
         self.expectedFrameInterval = expectedFrameInterval
         let rate = Double(configuration?.symbolRate ?? 10)
         classifier = LevelClassifier(mode: thresholdMode, windowSeconds: LevelClassifier.recommendedWindow(symbolRate: rate))
-        if let configuration, let decoderConfiguration = DecoderConfiguration(configuration: configuration) {
+        if let configuration, messageMode {
+            clock = SymbolClock(nominalRate: Double(configuration.symbolRate))
+            decoder = StreamDecoder(configuration: .messages(lineCode: configuration.lineCode))
+            snapshotState.message = MessageAssembler()
+            recording = false
+        } else if let configuration, let decoderConfiguration = DecoderConfiguration(configuration: configuration) {
             clock = SymbolClock(nominalRate: Double(configuration.symbolRate))
             decoder = StreamDecoder(configuration: decoderConfiguration)
             snapshotState.rawSymbolsPlanned = decoderConfiguration.plannedRawDataSymbols
@@ -253,6 +265,14 @@ public final class ReceiverPipeline {
     /// Non-nil once the receive session should end on its own.
     public func completionReason() -> String? {
         guard let configuration, let first = firstPTS, let last = lastPTS else { return nil }
+        if messageMode {
+            if assembler.isComplete { return "message received" }
+            if let lastPacket = assembler.lastPacketTime, last - lastPacket > Self.messageIdleTimeout {
+                return "timeout: message incomplete"
+            }
+            if acquisitionTime == nil, last - first > Self.messageListenTimeout { return "timeout: no signal" }
+            return nil
+        }
         if let start = estimatedTrialStart {
             if last >= start + Double(configuration.durationSeconds) + 1.0 {
                 return "planned trial window elapsed"
@@ -262,6 +282,9 @@ public final class ReceiverPipeline {
         }
         return nil
     }
+
+    public static let messageIdleTimeout = 30.0
+    public static let messageListenTimeout = 600.0
 
     public func finish() -> ReceiverRecord {
         snapshotState.status = .finished
@@ -286,6 +309,7 @@ public final class ReceiverPipeline {
             snapshotState.rawSymbolsObserved += 1
             if value != nil { snapshotState.rawSymbolsDecided += 1 }
         case .packet(let packet):
+            if messageMode, assembler.add(packet) { snapshotState.message = assembler }
             switch packet.status {
             case .valid: snapshotState.packetsValid += 1
             case .crcFailed: snapshotState.packetsCRCFailed += 1

@@ -28,6 +28,10 @@ public enum FrameError: Error, Equatable, CustomStringConvertible {
 public struct BenchmarkFrame: Equatable, Sendable {
     public static let version: UInt8 = 1
     public static let benchmarkType: UInt8 = 1
+    /// Text message frame: same layout; sessionTag carries a per-message ID and
+    /// the payload is a slice of the message's UTF-8 bytes.
+    public static let messageType: UInt8 = 2
+    public static let supportedTypes: Set<UInt8> = [benchmarkType, messageType]
     public static let headerLength = 9
     public static let crcLength = 2
     public static let maxPayloadLength = 32
@@ -42,18 +46,22 @@ public struct BenchmarkFrame: Equatable, Sendable {
         public let payloadLength: Int
     }
 
+    public let type: UInt8
     public let sessionTag: UInt16
     public let sequence: UInt16
     public let totalPackets: UInt16
     public let payload: [UInt8]
 
-    public init(sessionTag: UInt16, sequence: UInt16, totalPackets: UInt16, payload: [UInt8]) throws {
+    public init(sessionTag: UInt16, sequence: UInt16, totalPackets: UInt16, payload: [UInt8],
+                type: UInt8 = BenchmarkFrame.benchmarkType) throws {
+        guard Self.supportedTypes.contains(type) else { throw FrameError.badType(type) }
         guard (1...Self.maxPayloadLength).contains(payload.count) else {
             throw FrameError.badPayloadLength(payload.count)
         }
         guard sequence < totalPackets else {
             throw FrameError.badSequence(sequence: Int(sequence), total: Int(totalPackets))
         }
+        self.type = type
         self.sessionTag = sessionTag
         self.sequence = sequence
         self.totalPackets = totalPackets
@@ -62,7 +70,7 @@ public struct BenchmarkFrame: Equatable, Sendable {
 
     public func serialized() -> [UInt8] {
         var bytes: [UInt8] = [
-            Self.version, Self.benchmarkType,
+            Self.version, type,
             UInt8(sessionTag >> 8), UInt8(sessionTag & 0xFF),
             UInt8(sequence >> 8), UInt8(sequence & 0xFF),
             UInt8(totalPackets >> 8), UInt8(totalPackets & 0xFF),
@@ -81,7 +89,7 @@ public struct BenchmarkFrame: Equatable, Sendable {
         let version = bytes[0]
         let type = bytes[1]
         guard version == Self.version else { throw FrameError.badVersion(version) }
-        guard type == Self.benchmarkType else { throw FrameError.badType(type) }
+        guard supportedTypes.contains(type) else { throw FrameError.badType(type) }
         let tag = UInt16(bytes[2]) << 8 | UInt16(bytes[3])
         let sequence = UInt16(bytes[4]) << 8 | UInt16(bytes[5])
         let total = UInt16(bytes[6]) << 8 | UInt16(bytes[7])
@@ -103,6 +111,7 @@ public struct BenchmarkFrame: Equatable, Sendable {
         guard stored == computed else { throw FrameError.crcMismatch(expected: stored, actual: computed) }
         return try BenchmarkFrame(sessionTag: header.sessionTag, sequence: header.sequence,
                                   totalPackets: header.totalPackets,
-                                  payload: Array(bytes[headerLength..<(headerLength + header.payloadLength)]))
+                                  payload: Array(bytes[headerLength..<(headerLength + header.payloadLength)]),
+                                  type: header.type)
     }
 }

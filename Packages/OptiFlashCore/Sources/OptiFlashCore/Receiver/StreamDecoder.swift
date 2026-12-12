@@ -8,14 +8,24 @@ public struct DecoderConfiguration: Equatable, Sendable {
     public let sessionTag: UInt16
     public let plannedPacketCount: Int
     public let plannedRawDataSymbols: Int
+    /// Text-message mode: accepts message frames (type 2) with any message ID
+    /// and packet count; benchmark frames are rejected.
+    public let acceptsMessages: Bool
 
     public init(pattern: TestPattern, lineCode: LineCode, sessionTag: UInt16,
-                plannedPacketCount: Int, plannedRawDataSymbols: Int) {
+                plannedPacketCount: Int, plannedRawDataSymbols: Int, acceptsMessages: Bool = false) {
+        self.acceptsMessages = acceptsMessages
         self.pattern = pattern
         self.lineCode = lineCode
         self.sessionTag = sessionTag
         self.plannedPacketCount = plannedPacketCount
         self.plannedRawDataSymbols = plannedRawDataSymbols
+    }
+
+    /// Message receiver: only the line code is known in advance.
+    public static func messages(lineCode: LineCode) -> DecoderConfiguration {
+        DecoderConfiguration(pattern: .framed, lineCode: lineCode, sessionTag: 0, plannedPacketCount: 0,
+                             plannedRawDataSymbols: 0, acceptsMessages: true)
     }
 
     /// Derives decoder knowledge from a configuration. Uses only fit counts and
@@ -54,6 +64,9 @@ public struct PacketObservation: Equatable, Sendable {
     public let payload: [UInt8]?
     public let time: Double
     public let error: String?
+    /// Header fields as read (message mode uses the tag as the message ID).
+    public var frameType: UInt8 = BenchmarkFrame.benchmarkType
+    public var sessionTag: UInt16 = 0
 }
 
 public enum DecoderEvent: Equatable, Sendable {
@@ -224,11 +237,23 @@ public final class StreamDecoder {
         } catch {
             return (rejectCandidate(reason: "invalid header: \(error)", time: time), true)
         }
-        guard header.sessionTag == configuration.sessionTag else {
-            return (rejectCandidate(reason: String(format: "session tag %04X does not match %04X", header.sessionTag, configuration.sessionTag), time: time), true)
-        }
-        guard Int(header.totalPackets) == configuration.plannedPacketCount else {
-            return (rejectCandidate(reason: "total packets \(header.totalPackets) does not match planned \(configuration.plannedPacketCount)", time: time), true)
+        if configuration.acceptsMessages {
+            guard header.type == BenchmarkFrame.messageType else {
+                return (rejectCandidate(reason: "frame type \(header.type) is not a message", time: time), true)
+            }
+            guard Int(header.totalPackets) <= OpticalContent.maxPackets else {
+                return (rejectCandidate(reason: "message claims \(header.totalPackets) packets (max \(OpticalContent.maxPackets))", time: time), true)
+            }
+        } else {
+            guard header.type == BenchmarkFrame.benchmarkType else {
+                return (rejectCandidate(reason: "frame type \(header.type) is not a benchmark frame", time: time), true)
+            }
+            guard header.sessionTag == configuration.sessionTag else {
+                return (rejectCandidate(reason: String(format: "session tag %04X does not match %04X", header.sessionTag, configuration.sessionTag), time: time), true)
+            }
+            guard Int(header.totalPackets) == configuration.plannedPacketCount else {
+                return (rejectCandidate(reason: "total packets \(header.totalPackets) does not match planned \(configuration.plannedPacketCount)", time: time), true)
+            }
         }
         let frameBytes = BenchmarkFrame.overheadBytes + header.payloadLength
         let frameSymbols = frameBytes * 8 * perBit
@@ -259,7 +284,8 @@ public final class StreamDecoder {
         let observation = PacketObservation(status: status, sequence: Int(header.sequence),
                                             totalPackets: Int(header.totalPackets),
                                             payloadLength: header.payloadLength, payloadBits: payloadBits,
-                                            payload: payload, time: time, error: errorText)
+                                            payload: payload, time: time, error: errorText,
+                                            frameType: header.type, sessionTag: header.sessionTag)
         phase = .searching
         scanFrom = syncEnd + frameSymbols
         return ([.packet(observation)], true)

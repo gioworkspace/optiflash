@@ -37,6 +37,17 @@ public struct ReferencePlan: Sendable {
     public var plannedPacketCount: Int { frames.count }
     public var scheduledDuration: Double { Double(symbols.count) / Double(configuration.symbolRate) }
 
+    init(configuration: TestConfiguration, symbols: [Bool], segments: [ScheduleSegment], symbolBudget: Int,
+         rawDataSymbols: [Bool], rawDataBits: [Bool], frames: [BenchmarkFrame]) {
+        self.configuration = configuration
+        self.symbols = symbols
+        self.segments = segments
+        self.symbolBudget = symbolBudget
+        self.rawDataSymbols = rawDataSymbols
+        self.rawDataBits = rawDataBits
+        self.frames = frames
+    }
+
     public init(configuration: TestConfiguration) throws {
         let issues = configuration.validate(role: .receiver)
         guard issues.isEmpty else {

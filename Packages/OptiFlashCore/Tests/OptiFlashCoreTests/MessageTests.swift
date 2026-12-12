@@ -84,7 +84,8 @@ final class MessageTests: XCTestCase {
     /// deliver the whole message: 10 and 20 symbols/s, 240 and 60 fps, ON lag
     /// or OFF lag up to 30 ms (10/s) / 20 ms (20/s), 3 ms command jitter.
     func testTorchLagAndJitterStillDeliverText() throws {
-        let text = String("Hey! This message was sent with a flashlight. 100 characters long, ok?? xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx".prefix(100))
+        // 70 characters = 3 packets, about 105 s at 10/s (under the 120 s torch limit).
+        let text = String("Hey! This message was sent with a flashlight. 100 characters long, ok?? xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx".prefix(70))
         for (rate, maxLag) in [(10, 0.030), (20, 0.020)] {
             let plan = try ReferencePlan(content: .text(text), messageID: 0x0BAD, symbolRate: rate, lineCode: .nrz, torchLevel: 0.05)
             for fps in [240.0, 60.0] where !(rate == 20 && fps == 60) {

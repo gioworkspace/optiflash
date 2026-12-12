@@ -137,6 +137,93 @@ final class MessageTests: XCTestCase {
         }
     }
 
+    /// Photo-like picture: smooth gradient, a bright disc and fine stripes,
+    /// so the dithered result has dark areas, bright areas and detail.
+    private func photoLikeLuma(size: Int) -> [Double] {
+        (0..<(size * size)).map { index in
+            let x = Double(index % size) / Double(size - 1), y = Double(index / size) / Double(size - 1)
+            var value = 0.15 + 0.6 * x * y
+            if (x - 0.35) * (x - 0.35) + (y - 0.4) * (y - 0.4) < 0.05 { value = 0.95 }
+            if y > 0.8 { value = (index % 3 == 0) ? 0.05 : 0.9 }
+            return value
+        }
+    }
+
+    /// Every picture size / gray setting the app can send within the 120 s
+    /// torch limit, at both speeds, through a lagging, jittery torch and a
+    /// noisy camera: the receiver must rebuild the exact picture.
+    func testEverySendableImageOptionArrivesIntact() throws {
+        var checked = 0
+        for rate in [10, 20] {
+            for size in TinyImage.supportedSizes {
+                for bpp in TinyImage.supportedBitsPerPixel {
+                    let image = try XCTUnwrap(TinyImage.quantize(luma: photoLikeLuma(size: size), width: size, height: size, bitsPerPixel: bpp))
+                    let estimate = MessageEstimate(contentBytes: OpticalContent.image(image).serialized().count, symbolRate: rate, lineCode: .nrz)
+                    guard estimate.fitsSafetyLimit else {
+                        XCTAssertThrowsError(try ReferencePlan(content: .image(image), messageID: 5, symbolRate: rate, lineCode: .nrz, torchLevel: 0.05))
+                        continue
+                    }
+                    let plan = try ReferencePlan(content: .image(image), messageID: UInt16(size * 16 + bpp), symbolRate: rate,
+                                                 lineCode: .nrz, torchLevel: 0.05)
+                    for (onDelay, offDelay) in [(0.015, 0.0), (0.0, 0.010)] {
+                        var camera = SyntheticCamera(fps: 240)
+                        camera.onDelay = onDelay
+                        camera.offDelay = offDelay
+                        camera.edgeJitter = 0.003
+                        camera.noise = 0.015
+                        camera.seed = UInt64(rate * 100 + size * 10 + bpp)
+                        let pipeline = receive(plan, camera: camera, rate: rate)
+                        let label = "\(size)x\(size) \(1 << bpp) grays at \(rate)/s, on lag \(onDelay), off lag \(offDelay)"
+                        XCTAssertEqual(pipeline.snapshot.message?.content, .image(image), label)
+                        XCTAssertEqual(pipeline.completionReason(), "message received", label)
+                        checked += 1
+                    }
+                }
+            }
+        }
+        // 10/s: 16×16 at 2 and 4 grays, 24×24 B/W. 20/s: those plus 16×16 16 grays,
+        // 24×24 4 grays and 32×32 B/W. Two torch models each.
+        XCTAssertEqual(checked, (3 + 6) * 2)
+    }
+
+    /// The default picture setting (16×16, 4 grays) also arrives at 60 fps.
+    func testDefaultImageAt60FPS() throws {
+        let image = try XCTUnwrap(TinyImage.quantize(luma: photoLikeLuma(size: 16), width: 16, height: 16, bitsPerPixel: 2))
+        let plan = try ReferencePlan(content: .image(image), messageID: 0x6060, symbolRate: 10, lineCode: .nrz, torchLevel: 0.05)
+        var camera = SyntheticCamera(fps: 60)
+        camera.onDelay = 0.02
+        camera.edgeJitter = 0.003
+        camera.noise = 0.015
+        XCTAssertEqual(receive(plan, camera: camera, rate: 10).snapshot.message?.content, .image(image))
+    }
+
+    /// A lost packet in a picture leaves only that area unknown; a resend of
+    /// the same picture completes it.
+    func testImageWithDroppedPacketThenResend() throws {
+        let image = try XCTUnwrap(TinyImage.quantize(luma: photoLikeLuma(size: 16), width: 16, height: 16, bitsPerPixel: 2))
+        let plan = try ReferencePlan(content: .image(image), messageID: 0x7777, symbolRate: 20, lineCode: .nrz, torchLevel: 0.05)
+        XCTAssertEqual(plan.frames.count, 3)
+        var assembler = MessageAssembler()
+        for (index, frame) in plan.frames.enumerated() where index != 1 {
+            assembler.add(PacketObservation(status: .valid, sequence: index, totalPackets: 3, payloadLength: frame.payload.count,
+                                            payloadBits: [], payload: frame.payload, time: Double(index), error: nil,
+                                            frameType: BenchmarkFrame.messageType, sessionTag: frame.sessionTag))
+        }
+        let partial = try XCTUnwrap(assembler.partialImage)
+        XCTAssertEqual(partial.width, 16)
+        let known = partial.levels.compactMap { $0 }.count
+        XCTAssertGreaterThan(known, 0)
+        XCTAssertLessThan(known, 256)
+        for (index, level) in partial.levels.enumerated() {
+            if let level { XCTAssertEqual(level, image.levels[index]) }
+        }
+        let missing = plan.frames[1]
+        assembler.add(PacketObservation(status: .valid, sequence: 1, totalPackets: 3, payloadLength: missing.payload.count,
+                                        payloadBits: [], payload: missing.payload, time: 9, error: nil,
+                                        frameType: BenchmarkFrame.messageType, sessionTag: missing.sessionTag))
+        XCTAssertEqual(assembler.content, .image(image))
+    }
+
     func testWhiteningRoundTripsAndBreaksRuns() {
         let zeros = [UInt8](repeating: 0, count: 43)
         let whitened = Wire.whitenMessage(zeros)

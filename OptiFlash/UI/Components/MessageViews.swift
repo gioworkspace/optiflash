@@ -136,7 +136,8 @@ struct ImageTransmitPanel: View {
     @EnvironmentObject private var benchmark: BenchmarkController
     @State private var item: PhotosPickerItem?
     @State private var source: UIImage?
-    @State private var size = 24
+    // 16×16, 4 grays: about 102 s at 10/s, so the default fits the 120 s limit at either speed.
+    @State private var size = 16
     @State private var bitsPerPixel = 2
     @State private var loadError: String?
     @State private var tiny: TinyImage?
@@ -144,6 +145,15 @@ struct ImageTransmitPanel: View {
     private func recompute() {
         guard let source, let luma = ImageConverter.luma(from: source, size: size) else { tiny = nil; return }
         tiny = TinyImage.quantize(luma: luma, width: size, height: size, bitsPerPixel: bitsPerPixel)
+    }
+
+    /// " · too long" when that size/gray choice cannot be sent within the
+    /// 120 s torch limit at this speed (the picker still allows it; the
+    /// transmit button explains why it is blocked).
+    static func fitNote(size: Int, bitsPerPixel: Int, rate: Int) -> String {
+        let bytes = 1 + 3 + (size * size * bitsPerPixel + 7) / 8
+        let estimate = MessageEstimate(contentBytes: bytes, symbolRate: rate, lineCode: .nrz)
+        return estimate.fitsSafetyLimit ? " · \(Int(estimate.seconds.rounded(.up))) s" : " · too long"
     }
 
     /// Keeps a small working copy so conversions stay cheap.
@@ -205,10 +215,12 @@ struct ImageTransmitPanel: View {
                 Text(loadError).font(.system(size: 13)).foregroundStyle(OF.warning)
             }
             HStack(spacing: 10) {
-                LabeledMenuPicker(caption: "Size", options: TinyImage.supportedSizes.map { ($0, "\($0)×\($0)") },
-                                  selection: $size, enabled: !benchmark.isActive)
-                LabeledMenuPicker(caption: "Grays", options: [(1, "2 (B/W)"), (2, "4"), (4, "16")],
-                                  selection: $bitsPerPixel, enabled: !benchmark.isActive)
+                LabeledMenuPicker(caption: "Size", options: TinyImage.supportedSizes.map { candidate in
+                    (candidate, "\(candidate)×\(candidate)" + Self.fitNote(size: candidate, bitsPerPixel: bitsPerPixel, rate: benchmark.messageRate))
+                }, selection: $size, enabled: !benchmark.isActive)
+                LabeledMenuPicker(caption: "Grays", options: [(1, "2 (B/W)"), (2, "4"), (4, "16")].map { option in
+                    (option.0, option.1 + Self.fitNote(size: size, bitsPerPixel: option.0, rate: benchmark.messageRate))
+                }, selection: $bitsPerPixel, enabled: !benchmark.isActive)
             }
             MessageRatePicker()
             if let estimate {

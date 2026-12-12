@@ -302,7 +302,7 @@ final class CameraController: NSObject, ObservableObject {
 
     // MARK: Recording
 
-    func startRecording(configuration: TestConfiguration, thresholdMode: ThresholdMode) {
+    func startRecording(configuration: TestConfiguration, thresholdMode: ThresholdMode, messageMode: Bool = false) {
         guard let option = activeOption else { return }
         isRecording = true
         symbolRateForExposure = Double(configuration.symbolRate)
@@ -344,7 +344,7 @@ final class CameraController: NSObject, ObservableObject {
         let interval = 1.0 / option.fps
         videoQueue.async {
             self.pipeline = ReceiverPipeline(configuration: configuration, thresholdMode: thresholdMode,
-                                             expectedFrameInterval: interval)
+                                             expectedFrameInterval: interval, messageMode: messageMode)
             self.recordingActive = true
             self.autoCompleteFired = false
             self.frameIndex = 0

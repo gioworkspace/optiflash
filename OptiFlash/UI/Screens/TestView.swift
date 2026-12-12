@@ -394,6 +394,9 @@ struct ResultsPanel: View {
 /// Explicit shielded low-brightness confirmation, required for every TX session.
 struct SafetySheet: View {
     var onArm: () -> Void
+    /// Light messages pass their own summary and blockers.
+    var summary: String? = nil
+    var blockersOverride: [String]? = nil
     @EnvironmentObject private var benchmark: BenchmarkController
     @Environment(\.dismiss) private var dismiss
     @State private var shielded = false
@@ -426,9 +429,9 @@ struct SafetySheet: View {
                     .foregroundStyle(OF.displayText)
                     .padding(16)
                     .navyPanel()
-                    Text("\(benchmark.configuration.testID) · \(benchmark.describe(benchmark.configuration))")
-                        .font(OF.mono(13)).foregroundStyle(OF.navyText)
-                    let blockers = benchmark.transmitBlockers(confirmed: true)
+                    Text(summary ?? "\(benchmark.configuration.testID) · \(benchmark.describe(benchmark.configuration))")
+                        .font(OF.mono(13)).foregroundStyle(OF.navyText).multilineTextAlignment(.center)
+                    let blockers = blockersOverride ?? benchmark.transmitBlockers(confirmed: true)
                     ForEach(blockers, id: \.self) { blocker in
                         Label(blocker, systemImage: "exclamationmark.triangle").font(.system(size: 13)).foregroundStyle(OF.warning)
                             .frame(maxWidth: .infinity, alignment: .leading)

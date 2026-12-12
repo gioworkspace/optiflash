@@ -1,8 +1,8 @@
 import OptiFlashCore
 import SwiftUI
 
-/// RX TEXT (reference 03, authoritative). Live camera preview, ROI and the
-/// measured signal trace are real; Morse decoding is gated until Phase 2.
+/// RX (reference 03, authoritative). Live camera preview, ROI and measured
+/// trace; received text or tiny images appear only once CRC-verified.
 struct RXView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var camera: CameraController
@@ -10,57 +10,10 @@ struct RXView: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            SegmentedSelector(options: [
-                .init(value: ContentKind.text, title: "TEXT", systemImage: "line.3.horizontal"),
-                .init(value: ContentKind.image, title: "IMAGE", systemImage: "photo")
-            ], selection: $model.rxContent, accessibilityLabel: "Receive content type")
-            if model.rxContent == .text {
-                VStack(spacing: 12) {
-                    CameraPanel(title: "RX — RECEIVE (CAMERA)")
-                    LiveSignalPanel()
-                    decodedPanel
-                    HStack(spacing: 12) {
-                        LabeledMenuPicker(caption: "Decoding", options: [(0, "Morse (International)")], selection: .constant(0), enabled: false)
-                        LabeledMenuPicker(caption: "Threshold", options: [(false, "Auto"), (true, "Manual")],
-                                          selection: Binding(get: { settings.manualThreshold }, set: { value in
-                                              settings.manualThreshold = value
-                                              camera.updateMonitorThreshold(settings.thresholdMode)
-                                          }))
-                            .frame(maxWidth: 140)
-                    }
-                    HStack(spacing: 10) {
-                        Button {} label: { Image(systemName: "bookmark") }.buttonStyle(MetalKeyButtonStyle()).disabled(true)
-                            .accessibilityLabel("Save received text")
-                        Button {} label: { Image(systemName: "doc.on.doc") }.buttonStyle(MetalKeyButtonStyle()).disabled(true)
-                            .accessibilityLabel("Copy received text")
-                        Button {} label: { Image(systemName: "trash") }.buttonStyle(MetalKeyButtonStyle()).disabled(true)
-                            .accessibilityLabel("Clear received text")
-                        Rectangle().fill(OF.silverShadow).frame(width: 1, height: 40).accessibilityHidden(true)
-                        Button {} label: {
-                            Label("START RECEIVING", systemImage: "play.fill").font(.system(size: 15, weight: .semibold)).tracking(2)
-                        }
-                        .buttonStyle(NavyActionButtonStyle(height: 50))
-                        .disabled(true)
-                        .accessibilityHint("Available after calibration")
-                    }
-                    GateNotice(text: "Text decoding unlocks in Phase 2. The preview and trace above are live camera measurements you can use to aim; run RX benchmarks from the TEST position.")
-                }
-                .transition(.opacity)
-            } else {
-                ImageGatePanel(transmit: false).transition(.opacity)
-            }
+            CameraPanel(title: "RX — RECEIVE (CAMERA)")
+            LiveSignalPanel()
+            MessageReceivePanel()
         }
-    }
-
-    private var decodedPanel: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("No text decoded. Morse receive is not enabled in Phase 1.")
-                .font(OF.mono(15)).foregroundStyle(OF.displaySecondary)
-                .frame(maxWidth: .infinity, minHeight: 70, alignment: .topLeading)
-            HStack { Spacer(); Text("0 chars received").font(OF.mono(13)).foregroundStyle(OF.displaySecondary) }
-        }
-        .padding(14)
-        .navyPanel()
     }
 }
 

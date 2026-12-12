@@ -29,6 +29,20 @@ final class BenchmarkController: ObservableObject {
     @Published var distanceNote = ""
     @Published var ambientNote = ""
 
+    // MARK: Light messages (text / tiny image)
+    enum SessionKind { case benchmark, message }
+    @Published private(set) var sessionKind: SessionKind = .benchmark
+    @Published var messageRate: Int {
+        didSet { UserDefaults.standard.set(messageRate, forKey: "messageRate") }
+    }
+    @Published var messageLineCode: LineCode = .nrz
+    /// Live, then final, reassembly on the receiving phone.
+    @Published private(set) var rxMessage: MessageAssembler?
+    @Published private(set) var rxMessageOutcome: String?
+    @Published private(set) var txMessageSymbols = 0
+    @Published private(set) var txMessageOutcome: String?
+    static let messageRates = [10, 20, 40]
+
     let camera: CameraController
     let settings: SettingsStore
     let events: EventLog
@@ -52,6 +66,8 @@ final class BenchmarkController: ObservableObject {
         var initial = settings.load(TestConfiguration.self, key: "testConfiguration") ?? TestConfiguration()
         initial.torchLevel = settings.defaultTorchLevel
         configuration = initial
+        let storedRate = UserDefaults.standard.integer(forKey: "messageRate")
+        messageRate = Self.messageRates.contains(storedRate) ? storedRate : 20
         thermalObserver = NotificationCenter.default.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification,
                                                                  object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.thermalChanged() }
@@ -97,6 +113,140 @@ final class BenchmarkController: ObservableObject {
         if DeviceInfo.thermal.requiresStop { blockers.append("Device thermal state is \(DeviceInfo.thermal.rawValue).") }
         if isActive { blockers.append("Another optical session is active.") }
         return blockers
+    }
+
+    // MARK: Light messages
+
+    func messagePlan(_ content: OpticalContent) -> Result<ReferencePlan, Error> {
+        Result {
+            try ReferencePlan(content: content, messageID: UInt16.random(in: 1...UInt16.max), symbolRate: messageRate,
+                              lineCode: messageLineCode, torchLevel: configuration.torchLevel)
+        }
+    }
+
+    func messageTransmitBlockers(_ content: OpticalContent?) -> [String] {
+        var issues: [ConfigurationIssue] = []
+        if let content {
+            if case .failure(let error) = messagePlan(content) { issues.append(ConfigurationIssue("\(error)")) }
+        } else {
+            issues.append(ConfigurationIssue("Nothing to send yet."))
+        }
+        let device = AVTorchDriver.rearTorchDevice()
+        let inputs = SafetyInputs(thermal: DeviceInfo.thermal,
+                                  appActive: UIApplication.shared.applicationState == .active,
+                                  torchAvailable: device?.isTorchAvailable ?? false,
+                                  hasTorch: device != nil, confirmationGiven: true,
+                                  configurationIssues: issues, otherSessionActive: isActive)
+        var blockers = SafetyPolicy.transmitBlockers(inputs)
+        if DeviceInfo.isSimulator { blockers.insert("Torch hardware is unavailable in Simulator.", at: 0) }
+        return blockers
+    }
+
+    func startMessageTransmit(_ content: OpticalContent) {
+        let blockers = messageTransmitBlockers(content)
+        guard blockers.isEmpty, case .success(let plan) = messagePlan(content), let driver = AVTorchDriver() else {
+            statusMessage = blockers.first ?? "Cannot transmit."
+            events.add(.tx, .warning, "Message not sent: \(statusMessage ?? "")")
+            return
+        }
+        machine = SessionStateMachine()
+        machine.transition(to: .preparing)
+        beginSession(role: .transmitter)
+        sessionKind = .message
+        txMessageOutcome = nil
+        txMessageSymbols = plan.symbols.count
+        camera.stopPreview()
+        let engine = TransmitEngine(plan: plan, driver: driver, thermalProvider: { DeviceInfo.thermal })
+        self.engine = engine
+        let kind: String
+        switch content {
+        case .text(let text): kind = "text, \(text.count) chars"
+        case .image(let image): kind = "image \(image.width)×\(image.height), \(image.levelCount) grays"
+        }
+        events.add(.tx, .info, String(format: "Sending light message (%@) at %d/s, %d packets, %.0f s",
+                                      kind, messageRate, plan.frames.count, plan.scheduledDuration),
+                   session: sessionID, details: ["message_id": plan.configuration.testID, "rate": String(messageRate),
+                                                 "line_code": messageLineCode.rawValue])
+        machine.transition(to: .running)
+        txProgress = TransmitProgress()
+        let thread = Thread { [weak self] in
+            let record = engine.run()
+            Task { @MainActor in self?.transmitFinished(record) }
+        }
+        thread.name = "OptiFlash.torch"
+        thread.qualityOfService = .userInteractive
+        thread.start()
+        startPolling()
+        Haptics.commit(enabled: settings.hapticsEnabled)
+    }
+
+    func startMessageReceive() {
+        let blockers = messageReceiveBlockers()
+        guard blockers.isEmpty else { statusMessage = blockers.first; return }
+        machine = SessionStateMachine()
+        machine.transition(to: .preparing)
+        beginSession(role: .receiver)
+        sessionKind = .message
+        rxMessage = MessageAssembler()
+        rxMessageOutcome = nil
+        let listen = TestConfiguration(testID: "RXMSG", seed: 1, symbolRate: messageRate, lineCode: messageLineCode,
+                                       pattern: .framed, durationSeconds: 120, payloadLength: 32)
+        camera.startRecording(configuration: listen, thresholdMode: settings.thresholdMode, messageMode: true)
+        machine.transition(to: .running)
+        events.add(.rx, .info, "Listening for a light message at \(messageRate)/s (\(messageLineCode.rawValue))", session: sessionID)
+        startPolling()
+        Haptics.commit(enabled: settings.hapticsEnabled)
+    }
+
+    func messageReceiveBlockers() -> [String] {
+        var blockers: [String] = []
+        if DeviceInfo.isSimulator { blockers.append("Camera hardware is unavailable in Simulator.") }
+        if camera.authorization != .authorized { blockers.append("Camera permission is required.") }
+        if camera.activeOption == nil || !camera.isRunning { blockers.append("Camera preview is not running yet.") }
+        if camera.roiCenter == nil { blockers.append("Tap the preview to place the target on the sender's flash.") }
+        if DeviceInfo.thermal.requiresStop { blockers.append("Device thermal state is \(DeviceInfo.thermal.rawValue).") }
+        if isActive { blockers.append("Another optical session is active.") }
+        return blockers
+    }
+
+    func clearReceivedMessage() {
+        guard !isActive else { return }
+        rxMessage = nil
+        rxMessageOutcome = nil
+    }
+
+    private func finishMessageReceive(autoReason: String?) {
+        if let live = camera.snapshot.message { rxMessage = live }
+        camera.finishRecording(thresholdMode: settings.thresholdMode) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let received = self.rxMessage
+                let outcome: String
+                if received?.isComplete == true {
+                    outcome = "Message received and verified"
+                    self.machine.transition(to: .completed)
+                } else if let autoReason {
+                    outcome = autoReason.hasPrefix("timeout: no signal") ? "No signal found" : "Ended: \(autoReason)"
+                    self.machine.transition(to: .interrupted)
+                } else {
+                    outcome = "Stopped"
+                    self.machine.transition(to: .interrupted)
+                }
+                self.rxMessageOutcome = outcome
+                self.activeRole = nil
+                var details = ["packets": "\(received?.receivedPackets ?? 0)/\(received?.totalPackets ?? 0)",
+                               "crc_failures": "\(received?.crcFailures ?? 0)"]
+                switch received?.content {
+                case .text(let text): details["text"] = text
+                case .image(let image): details["image"] = "\(image.width)x\(image.height), \(image.levelCount) grays"
+                case nil: break
+                }
+                self.events.add(.rx, received?.isComplete == true ? .success : .warning, "Light message: \(outcome)",
+                                session: self.sessionID, details: details)
+                if self.machine.phase.isTerminal { self.machine.transition(to: .idle) }
+                self.sessionKind = .benchmark
+            }
+        }
     }
 
     // MARK: Transmit
@@ -157,6 +307,17 @@ final class BenchmarkController: ObservableObject {
         if let error = record.finalOffError {
             events.add(.tx, .error, "Final torch OFF reported an error: \(error)", session: sessionID)
         }
+        if sessionKind == .message {
+            switch record.outcome {
+            case .completed: txMessageOutcome = "Sent. Check the receiving phone — this phone cannot know if it arrived."
+            case .stopped(let reason): txMessageOutcome = "Stopped (\(reason.rawValue))."
+            case .failed(let reason): txMessageOutcome = "Failed (\(reason.rawValue))."
+            }
+            activeRole = nil
+            sessionKind = .benchmark
+            if machine.phase.isTerminal { machine.transition(to: .idle) }
+            return
+        }
         let context = exportContext(camera: nil)
         let id = sessionID
         let configuration = record.plan.configuration
@@ -195,6 +356,10 @@ final class BenchmarkController: ObservableObject {
         guard activeRole == .receiver, machine.phase == .running || machine.phase == .stopping else { return }
         if machine.phase == .running { machine.transition(to: .stopping) }
         stopPolling()
+        if sessionKind == .message {
+            finishMessageReceive(autoReason: autoReason)
+            return
+        }
         let plannedConfiguration = activeConfiguration ?? configuration
         let id = sessionID
         let context = exportContext(camera: camera.cameraContext())
@@ -294,6 +459,9 @@ final class BenchmarkController: ObservableObject {
 
     private func poll() {
         if let engine { txProgress = engine.progress }
+        if sessionKind == .message, activeRole == .receiver, let live = camera.snapshot.message, live != rxMessage {
+            rxMessage = live
+        }
     }
 
     private func exportContext(camera: CameraContext?) -> ExportContext {

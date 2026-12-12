@@ -97,7 +97,8 @@ final class ProtocolTests: XCTestCase {
 
     func testHeaderValidation() {
         XCTAssertThrowsError(try BenchmarkFrame.parseHeader([2, 1, 0, 1, 0, 0, 0, 1, 8])) // version
-        XCTAssertThrowsError(try BenchmarkFrame.parseHeader([1, 2, 0, 1, 0, 0, 0, 1, 8])) // type
+        XCTAssertThrowsError(try BenchmarkFrame.parseHeader([1, 3, 0, 1, 0, 0, 0, 1, 8])) // unknown type (1 = benchmark, 2 = message)
+        XCTAssertEqual(try BenchmarkFrame.parseHeader([1, 2, 0, 1, 0, 0, 0, 1, 8]).type, BenchmarkFrame.messageType)
         XCTAssertThrowsError(try BenchmarkFrame.parseHeader([1, 1, 0, 1, 0, 0, 0, 1, 0])) // zero length
         XCTAssertThrowsError(try BenchmarkFrame.parseHeader([1, 1, 0, 1, 0, 0, 0, 1, 33])) // too long
         XCTAssertThrowsError(try BenchmarkFrame.parseHeader([1, 1, 0, 1, 0, 1, 0, 1, 8])) // seq == total

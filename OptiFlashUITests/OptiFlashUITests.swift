@@ -70,13 +70,36 @@ final class OptiFlashUITests: XCTestCase {
         XCTAssertFalse(run.isEnabled, "RUN TEST must be disabled without a camera")
     }
 
-    func testMorseTransmitIsGated() {
+    func testTextTransmitShowsEstimateButStaysBlockedWithoutTorch() {
         let dial = element("Mode selector")
         dial.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.5)).tap()
         XCTAssertTrue(waitForValue(dial, "Transmit"))
+        let editor = app.textViews.firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        editor.tap()
+        editor.typeText("Hello by light")
+        XCTAssertTrue(element(containing: "s of flashing").waitForExistence(timeout: 5), "no transfer time estimate")
         let transmit = app.buttons.matching(NSPredicate(format: "label CONTAINS 'TRANSMIT'")).firstMatch
-        XCTAssertTrue(transmit.waitForExistence(timeout: 5))
-        XCTAssertFalse(transmit.isEnabled, "Morse transmit must stay gated in Phase 1")
+        XCTAssertTrue(transmit.exists)
+        XCTAssertFalse(transmit.isEnabled, "TRANSMIT must stay disabled without a torch")
+        XCTAssertTrue(element(containing: "Torch hardware is unavailable").exists)
+    }
+
+    func testImageTransmitPanelOpens() {
+        let dial = element("Mode selector")
+        dial.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.5)).tap()
+        XCTAssertTrue(waitForValue(dial, "Transmit"))
+        element("IMAGE").tap()
+        XCTAssertTrue(element(containing: "CHOOSE PHOTO").waitForExistence(timeout: 5))
+    }
+
+    func testReceiveIsBlockedWithoutCamera() {
+        let dial = element("Mode selector")
+        dial.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.5)).tap()
+        XCTAssertTrue(waitForValue(dial, "Receive"))
+        let start = app.buttons.matching(NSPredicate(format: "label CONTAINS 'START RECEIVING'")).firstMatch
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        XCTAssertFalse(start.isEnabled)
     }
 
     func testSettingsHapticToggleResponds() {

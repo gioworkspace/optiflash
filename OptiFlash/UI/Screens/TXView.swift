@@ -1,11 +1,13 @@
+import OptiFlashCore
 import SwiftUI
 
-/// TX TEXT (reference 01). The editor and draft are real; Morse emission is
-/// gated until the physical benchmark review (Phase 2), so TRANSMIT is
-/// disabled with an explanation instead of being an inert enabled button.
+/// TX TEXT / IMAGE (reference 01). Sends a real light message: CRC-checked
+/// packets flashed by the torch after the safety confirmation. The sender
+/// never claims delivery; only the receiving phone can show what arrived.
 struct TXView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var events: EventLog
+    @EnvironmentObject private var benchmark: BenchmarkController
     @FocusState private var editorFocused: Bool
 
     var body: some View {
@@ -17,7 +19,7 @@ struct TXView: View {
             if model.txContent == .text {
                 textContent.transition(.opacity)
             } else {
-                ImageGatePanel(transmit: true).transition(.opacity)
+                ImageTransmitPanel().transition(.opacity)
             }
         }
     }
@@ -35,7 +37,7 @@ struct TXView: View {
                     .padding(.trailing, 44)
                     .accessibilityLabel("Message draft")
                 if model.textDraft.isEmpty {
-                    Text("Write a message draft. It stays on this device.")
+                    Text("Type a message to send by light.")
                         .font(OF.mono(15)).foregroundStyle(OF.displaySecondary)
                         .padding(.top, 8).padding(.leading, 5)
                         .allowsHitTesting(false)
@@ -56,6 +58,7 @@ struct TXView: View {
                 .buttonStyle(DisplayKeyButtonStyle())
                 .accessibilityLabel("Draft actions")
             }
+            .disabled(benchmark.isActive)
             .overlay(alignment: .bottomTrailing) {
                 Text("\(model.textDraft.count) chars").font(OF.mono(13)).foregroundStyle(OF.displaySecondary)
                     .accessibilityLabel("\(model.textDraft.count) characters in draft")
@@ -63,32 +66,14 @@ struct TXView: View {
             .padding(14)
             .navyPanel()
 
-            HStack(spacing: 12) {
-                VStack(spacing: 6) {
-                    FieldCaption(text: "Encoding")
-                    HStack {
-                        Text("International Morse").font(.system(size: 16)).foregroundStyle(OF.inactive)
-                        Spacer()
-                    }
-                    .padding(.horizontal, 14).frame(minHeight: 44).background(MetalSurface(cornerRadius: 14))
-                }
-                LabeledMenuPicker(caption: "Rate", options: [(20, "20 WPM")], selection: .constant(20), enabled: false)
-                    .frame(maxWidth: 150)
-            }
-            GateNotice(text: "Morse emission is gated until the physical benchmark has been reviewed (Phase 2). Use the TEST position to run optical benchmarks.")
-            ActionBay {
-                Button {
-                } label: {
-                    HStack(spacing: 14) {
-                        Image(systemName: "rays").font(.system(size: 22))
-                        Rectangle().fill(OF.displayText.opacity(0.3)).frame(width: 1, height: 26)
-                        Text("TRANSMIT")
-                    }
-                }
-                .buttonStyle(NavyActionButtonStyle())
-                .disabled(true)
-                .accessibilityHint("Available after calibration")
-            }
+            let content: OpticalContent? = model.textDraft.isEmpty ? nil : .text(model.textDraft)
+            let estimate = MessageEstimate(contentBytes: OpticalContent.text(model.textDraft).serialized().count,
+                                           symbolRate: benchmark.messageRate, lineCode: benchmark.messageLineCode)
+            MessageRatePicker()
+            if content != nil { EstimateLine(estimate: estimate) }
+            MessageTransmitBay(content: content,
+                               summary: String(format: "Text · %d chars · %d packets · %.0f s at %d/s", model.textDraft.count,
+                                               estimate.packets, estimate.seconds, benchmark.messageRate))
             RecentEventsPanel(categories: [.tx, .test])
         }
     }

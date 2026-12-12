@@ -10,8 +10,19 @@
 		A1F000000000000000000010 /* OptiFlashCore in Frameworks */ = {isa = PBXBuildFile; productRef = A1F000000000000000000020 /* OptiFlashCore */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		A1F000000000000000000037 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A1F000000000000000000009 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A1F000000000000000000006;
+			remoteInfo = OptiFlash;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
 		A1F000000000000000000001 /* OptiFlash.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OptiFlash.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A1F000000000000000000030 /* OptiFlashUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = OptiFlashUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1F000000000000000000022 /* OptiFlashCore */ = {isa = PBXFileReference; lastKnownFileType = wrapper; name = OptiFlashCore; path = Packages/OptiFlashCore; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -19,6 +30,11 @@
 		A1F000000000000000000002 /* OptiFlash */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = OptiFlash;
+			sourceTree = "<group>";
+		};
+		A1F000000000000000000031 /* OptiFlashUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = OptiFlashUITests;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -32,6 +48,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A1F000000000000000000033 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -39,6 +62,7 @@
 			isa = PBXGroup;
 			children = (
 				A1F000000000000000000002 /* OptiFlash */,
+				A1F000000000000000000031 /* OptiFlashUITests */,
 				A1F000000000000000000022 /* OptiFlashCore */,
 				A1F000000000000000000005 /* Products */,
 			);
@@ -48,6 +72,7 @@
 			isa = PBXGroup;
 			children = (
 				A1F000000000000000000001 /* OptiFlash.app */,
+				A1F000000000000000000030 /* OptiFlashUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -78,6 +103,27 @@
 			productReference = A1F000000000000000000001 /* OptiFlash.app */;
 			productType = "com.apple.product-type.application";
 		};
+		A1F000000000000000000035 /* OptiFlashUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A1F00000000000000000003A /* Build configuration list for PBXNativeTarget "OptiFlashUITests" */;
+			buildPhases = (
+				A1F000000000000000000032 /* Sources */,
+				A1F000000000000000000033 /* Frameworks */,
+				A1F000000000000000000034 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A1F000000000000000000036 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				A1F000000000000000000031 /* OptiFlashUITests */,
+			);
+			name = OptiFlashUITests;
+			productName = OptiFlashUITests;
+			productReference = A1F000000000000000000030 /* OptiFlashUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -90,6 +136,10 @@
 				TargetAttributes = {
 					A1F000000000000000000006 = {
 						CreatedOnToolsVersion = 16.2;
+					};
+					A1F000000000000000000035 = {
+						CreatedOnToolsVersion = 16.2;
+						TestTargetID = A1F000000000000000000006;
 					};
 				};
 			};
@@ -111,12 +161,20 @@
 			projectRoot = "";
 			targets = (
 				A1F000000000000000000006 /* OptiFlash */,
+				A1F000000000000000000035 /* OptiFlashUITests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		A1F000000000000000000008 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A1F000000000000000000034 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -133,7 +191,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A1F000000000000000000032 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		A1F000000000000000000036 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A1F000000000000000000006 /* OptiFlash */;
+			targetProxy = A1F000000000000000000037 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		A1F00000000000000000000C /* Debug */ = {
@@ -267,6 +340,44 @@
 			};
 			name = Release;
 		};
+		A1F000000000000000000038 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.2;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.example.optiflash.CHANGEME.uitests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = OptiFlash;
+			};
+			name = Debug;
+		};
+		A1F000000000000000000039 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.2;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.example.optiflash.CHANGEME.uitests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = OptiFlash;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -284,6 +395,15 @@
 			buildConfigurations = (
 				A1F00000000000000000000E /* Debug */,
 				A1F00000000000000000000F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A1F00000000000000000003A /* Build configuration list for PBXNativeTarget "OptiFlashUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A1F000000000000000000038 /* Debug */,
+				A1F000000000000000000039 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

@@ -97,6 +97,13 @@ jobs:
           cat screenshots/launch_report.txt
           find ~/Library/Logs/DiagnosticReports -name 'OptiFlash*' -newer "$APP" -exec cp {} screenshots/ \; 2>/dev/null || true
           if grep -q CRASHED screenshots/launch_report.txt; then exit 1; fi
+      - name: UI tests on iOS Simulator
+        run: |
+          set -o pipefail
+          UDID=$(xcrun simctl list devices booted -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for v in d.values() for x in v))")
+          xcodebuild test -project OptiFlash.xcodeproj -scheme OptiFlash -destination "id=$UDID" \
+            -derivedDataPath build/uitest -resultBundlePath build/UITests.xcresult \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= 2>&1 | tee ui-test.log | grep -E "Test Case|error:|failed|passed|Executed|TEST (SUCCEEDED|FAILED)"
       - name: Publish screenshots to ci-screenshots branch
         if: always() && github.event_name != 'pull_request'
         run: |
@@ -129,3 +136,22 @@ jobs:
         with:
           name: build-logs
           path: "*.log"
+
+  release:
+    name: Publish IPA as a GitHub release (only when everything passed)
+    needs: [core-tests, app-build]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: OptiFlash-unsigned-ipa
+      - name: Replace the latest-build release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release delete latest-build --yes --cleanup-tag || true
+          gh release create latest-build OptiFlash-unsigned.ipa --prerelease --target "$GITHUB_SHA" \
+            --title "Latest CI build (unsigned IPA for Sideloadly)" \
+            --notes "Built by CI from ${GITHUB_SHA}. All Core tests, UI tests and the simulator launch check passed. Unsigned: Sideloadly signs it with your Apple Account. Not yet tested on a physical iPhone."

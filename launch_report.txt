@@ -1,0 +1,6 @@
+01_operate_tx: running (pid 45836) args: -lastDialMode 0 -OFScreenshotTab operate
+02_operate_test: running (pid 55029) args: -lastDialMode 1 -OFScreenshotTab operate
+03_operate_rx: running (pid 55818) args: -lastDialMode 2 -OFScreenshotTab operate
+04_archive: running (pid 56720) args: -lastDialMode 1 -OFScreenshotTab archive
+05_logs: running (pid 57005) args: -lastDialMode 1 -OFScreenshotTab logs
+06_settings: running (pid 57776) args: -lastDialMode 1 -OFScreenshotTab settings
